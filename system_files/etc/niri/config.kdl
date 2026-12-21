@@ -4,10 +4,11 @@
 // The local.kdl include mirrors the Zirconium pattern so machine-local
 // tweaks survive image updates: put them in ~/.config/niri/local.kdl.
 //
-// UNVERIFIED: whether niri reads /etc/niri/config.kdl as a fallback when
-// ~/.config/niri/config.kdl is absent (it checks $XDG_CONFIG_HOME then
-// /etc). Confirm on first boot; worst case this file is inert and niri
-// uses its built-in defaults until dotfiles land.
+// Verified first boot 2026-12-21: niri DOES read /etc/niri/config.kdl
+// as fallback when ~/.config/niri/config.kdl is absent, and a missing
+// include file is FATAL (whole config rejected, stock binds). Hence
+// the shipped empty local.kdl next to this file. Note the include
+// resolves relative to THIS file (/etc/niri/), not ~/.config/niri/.
 
 input {
     touchpad {
@@ -21,7 +22,8 @@ layout {
     center-focused-column "never"
 }
 
-// DMS shell autostart is handled by dms.service (user preset), not here,
+// DMS shell autostart is handled by dms.service (niri.service.wants
+// symlink shipped in image; user preset alone misses existing users),
 // so it also restarts cleanly independent of the compositor config.
 
 include "local.kdl"

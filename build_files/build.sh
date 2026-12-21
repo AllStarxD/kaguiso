@@ -65,7 +65,9 @@ dnf5 config-manager setopt 'rpmfusion-*.enabled=0' || true
 dnf5 config-manager setopt fedora-cisco-openh264.enabled=0 || true
 
 ### Desktop stack
-dnf5 install -y \
+# Fedora niri Recommends alacritty/fuzzel/swaylock/waybar; DMS provides
+# bar/launcher/lock and foot is the terminal, so exclude weak deps here.
+dnf5 install -y --setopt=install_weak_deps=False \
     niri \
     dms \
     dms-cli \
@@ -202,6 +204,9 @@ dnf5 install -y \
     distrobox \
     just \
     wl-clipboard \
+    fish \
+    glibc-langpack-en \
+    glibc-langpack-es \
     xdg-terminal-exec
 
 ### Fonts: Adwaita Mono for Foot (NO Maple Mono), Adwaita Sans + Noto emoji
@@ -211,6 +216,15 @@ dnf5 install -y \
     default-fonts \
     default-fonts-core-emoji \
     google-noto-color-emoji-fonts
+
+### Plymouth graphical boot splash.
+# Packages + spinner theme, dracut drop-in (system_files) adds the
+# plymouth module, initramfs regenerated for the image kernel, and
+# rhgb/quiet kargs via system_files/usr/lib/bootc/kargs.d/.
+dnf5 install -y plymouth plymouth-system-theme plymouth-theme-spinner || dnf5 install -y plymouth plymouth-system-theme
+plymouth-set-default-theme spinner || plymouth-set-default-theme bgrt || true
+kver=$(cd /usr/lib/modules && echo *)
+dracut -vf "/usr/lib/modules/$kver/initramfs.img" "$kver"
 
 # Disable COPRs so they don't stay enabled on the final image.
 # (Packages stay installed; updates arrive via new image builds.)
@@ -234,6 +248,11 @@ systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
 # fwupd is D-Bus activated and ships no [Install] section; enable fails.
 systemctl enable fwupd.service || echo "fwupd: D-Bus activated, no enable needed"
+# dms.service: user preset does not apply to pre-existing users (first
+# boot 2026-12-21: preset enabled, unit disabled). Ship the wants
+# symlink directly so DMS starts with the niri session for every user.
+mkdir -p /etc/systemd/user/niri.service.wants
+ln -sf /usr/lib/systemd/user/dms.service /etc/systemd/user/niri.service.wants/dms.service
 
 # User services are enabled via preset file:
 # system_files/usr/lib/systemd/user-preset/01-kaguiso.preset
@@ -261,7 +280,7 @@ flatpak remote-add --system --if-not-exists flathub \
 # (command -v niri failed run #10 despite /usr/bin/niri in the package;
 # check paths directly and annotate what is actually present.)
 for bin in niri dms dms-greeter dfiles firefox foot tailscale ffmpeg \
-           tuned-adm tuned-ppd howdy linux-enable-ir-emitter upower; do
+           tuned-adm tuned-ppd howdy linux-enable-ir-emitter upower fish plymouth; do
     if [ ! -x "/usr/bin/$bin" ] && [ ! -x "/usr/sbin/$bin" ]; then
         echo "::error::missing binary $bin (PATH=$PATH; rpm: $(rpm -q "$bin" 2>&1 | head -1); ls /usr/bin/$bin: $(ls -la "/usr/bin/$bin" 2>&1))"
         exit 1
@@ -273,6 +292,11 @@ if grep -rqs howdy /etc/pam.d/system-auth /etc/pam.d/password-auth /etc/pam.d/gr
     echo "ERROR: howdy found in a PAM stack; activation is a first-boot user step" >&2
     exit 1
 fi
+for pkg in alacritty fuzzel swaylock waybar; do
+    if rpm -q "$pkg" >/dev/null 2>&1; then echo "::error::$pkg present; weak-dep exclusion failed"; exit 1; fi
+done
+test -f /etc/niri/local.kdl
+test -L /etc/systemd/user/niri.service.wants/dms.service
 test -f /etc/greetd/config.toml
 test -f /etc/tuned/ppd.conf
 test -f /usr/lib/tmpfiles.d/kaguiso-tuned.conf
