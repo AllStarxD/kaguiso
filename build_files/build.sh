@@ -10,6 +10,20 @@ trap 'echo "::error::build.sh failed at line $LINENO: $BASH_COMMAND"' ERR
 # Copy system_files/ (greetd config, portal prefs, niri defaults, presets)
 cp -avf "/ctx/system_files"/. /
 
+### Global dnf excludes.
+# opencascade-* (CAD kernel + Draw shell) appeared in the image as
+# orphans: nothing requires or recommends them (verified on device
+# 2026-12-21), they rode in on a weak-dep transaction. Exclude globally
+# so every transaction below is covered; removal + assertion near the
+# end handle the case where the base image already contains them.
+mkdir -p /etc/dnf
+if [ -f /etc/dnf/dnf.conf ] && grep -q '^\[main\]' /etc/dnf/dnf.conf; then
+    sed -i '/^\[main\]/a exclude=opencascade*' /etc/dnf/dnf.conf
+else
+    printf '[main]\nexclude=opencascade*\n' >> /etc/dnf/dnf.conf
+fi
+grep -n '^exclude=' /etc/dnf/dnf.conf
+
 ### COPRs: Dux Labs only.
 # duxlabs/dux-repo = dependencies + apps (dux-files, dux-greeter, dux-search,
 #   dux-gop, quickshell/dux-qt-runtime...)
@@ -217,6 +231,17 @@ dnf5 install -y \
     default-fonts-core-emoji \
     google-noto-color-emoji-fonts
 
+### TPM2 LUKS auto-unlock support.
+# Secure Boot verified working on the L14 2026-12-21. Owner enrolls
+# after this build lands:
+#   systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7+14 /dev/nvme0n1p3
+# (no PIN; passphrase slot stays as fallback). systemd-cryptsetup's
+# TPM2 plugin ships in the systemd package; it needs tpm2-tss libs in
+# the initramfs, which the dracut drop-in (system_files) now adds via
+# the tpm2-tss dracut module. tpm2-tools is for on-device debugging
+# (tpm2_pcrread etc.), harmless to bake.
+dnf5 install -y tpm2-tss tpm2-tools
+
 ### Plymouth graphical boot splash.
 # Packages + spinner theme, dracut drop-in (system_files) adds the
 # plymouth module, initramfs regenerated for the image kernel, and
@@ -225,6 +250,19 @@ dnf5 install -y plymouth plymouth-system-theme plymouth-theme-spinner || dnf5 in
 plymouth-set-default-theme spinner || plymouth-set-default-theme bgrt || true
 kver=$(cd /usr/lib/modules && echo *)
 dracut -vf "/usr/lib/modules/$kver/initramfs.img" "$kver"
+# Verify TPM2 support actually landed in the initramfs; without it
+# TPM2 LUKS unlock silently falls back to passphrase at boot.
+if command -v lsinitrd >/dev/null 2>&1; then
+    if lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -qi 'libtss2\|tpm2'; then
+        echo "ok: tpm2 present in initramfs"
+        lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -i 'libtss2\|tpm2' | head -5
+    else
+        echo "::error::no tpm2 in initramfs; TPM2 LUKS unlock would not work"
+        exit 1
+    fi
+else
+    echo "WARN: lsinitrd unavailable in build env; initramfs tpm2 unverified"
+fi
 
 # Disable COPRs so they don't stay enabled on the final image.
 # (Packages stay installed; updates arrive via new image builds.)
@@ -280,7 +318,8 @@ flatpak remote-add --system --if-not-exists flathub \
 # (command -v niri failed run #10 despite /usr/bin/niri in the package;
 # check paths directly and annotate what is actually present.)
 for bin in niri dms dms-greeter dfiles firefox foot tailscale ffmpeg \
-           tuned-adm tuned-ppd howdy linux-enable-ir-emitter upower fish plymouth; do
+           tuned-adm tuned-ppd howdy linux-enable-ir-emitter upower fish plymouth \
+           systemd-cryptenroll tpm2_pcrread; do
     if [ ! -x "/usr/bin/$bin" ] && [ ! -x "/usr/sbin/$bin" ]; then
         echo "::error::missing binary $bin (PATH=$PATH; rpm: $(rpm -q "$bin" 2>&1 | head -1); ls /usr/bin/$bin: $(ls -la "/usr/bin/$bin" 2>&1))"
         exit 1
@@ -295,6 +334,16 @@ fi
 for pkg in alacritty fuzzel swaylock waybar; do
     if rpm -q "$pkg" >/dev/null 2>&1; then echo "::error::$pkg present; weak-dep exclusion failed"; exit 1; fi
 done
+# opencascade: excluded globally at the top; if the base image shipped
+# it, the exclude alone won't remove it, so remove + assert.
+if rpm -qa | grep -qi '^opencascade'; then
+    dnf5 remove -y 'opencascade*' || true
+fi
+if rpm -qa | grep -qi '^opencascade'; then
+    echo "::error::opencascade still present: $(rpm -qa | grep -i '^opencascade' | tr '\n' ' ')"
+    exit 1
+fi
+echo "ok: no opencascade"
 test -f /etc/niri/local.kdl
 test -L /etc/systemd/user/niri.service.wants/dms.service
 test -f /etc/greetd/config.toml
