@@ -1,0 +1,17 @@
+# KaguISO greetd config: Dux greeter under niri.
+# Modeled on Zirconium's factory config, minus their kmscon/greetd-spawn
+# extras. dux-greeter package ships sysusers.d/tmpfiles.d declarations for
+# the `greeter` user and /var/cache/dms-greeter, so no manual user creation.
+#
+# NOTE: after first login, run `dms-greeter sync` (or DMS Settings ->
+# Greeter) to sync theme/wallpaper from the user session. On Zirconium
+# this sync hit an SELinux denial (restorecon exec inside run0 units);
+# if it recurs here, temporary `setenforce 0` during sync is the known
+# workaround. Verify on first boot.
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "dms-greeter --command niri --cache-dir /var/cache/dms-greeter"
+user = "greeter"

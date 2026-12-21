@@ -1,0 +1,27 @@
+// KaguISO system niri defaults.
+// This is intentionally minimal: DMS provides the shell, and the owner's real
+// config lives in ~/.config/niri/ (his dotfiles), which overrides this.
+// The local.kdl include mirrors the Zirconium pattern so machine-local
+// tweaks survive image updates: put them in ~/.config/niri/local.kdl.
+//
+// UNVERIFIED: whether niri reads /etc/niri/config.kdl as a fallback when
+// ~/.config/niri/config.kdl is absent (it checks $XDG_CONFIG_HOME then
+// /etc). Confirm on first boot; worst case this file is inert and niri
+// uses its built-in defaults until dotfiles land.
+
+input {
+    touchpad {
+        tap
+        natural-scroll
+    }
+}
+
+layout {
+    gaps 8
+    center-focused-column "never"
+}
+
+// DMS shell autostart is handled by dms.service (user preset), not here,
+// so it also restarts cleanly independent of the compositor config.
+
+include "local.kdl"

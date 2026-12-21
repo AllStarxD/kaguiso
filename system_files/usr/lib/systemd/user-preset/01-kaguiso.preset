@@ -1,0 +1,8 @@
+# KaguISO user service presets.
+# dms.service: Dux Shell. Zirconium enables it the same way.
+# UNVERIFIED: exact unit name shipped by the dms COPR package
+# (assumed dms.service, as on Zirconium/desktop). Confirm on first boot
+# with `systemctl --user list-unit-files | grep -i dms`.
+enable dms.service
+enable gnome-keyring-daemon.service
+enable gnome-keyring-daemon.socket

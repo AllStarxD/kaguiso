@@ -1,0 +1,32 @@
+# Anaconda ISO config for KaguISO (bootc-image-builder).
+# Based on the template's iso-kde.toml (full installer modules, since we
+# have no GNOME/KDE installer session of our own; Anaconda provides its UI).
+# The %post switches the installed system to track the GHCR image so
+# updates come from image builds, not the ISO snapshot.
+#
+# UNVERIFIED: whether the installer environment boots cleanly with only
+# our package set (no desktop in the image). Test the ISO in a VM before
+# ever pointing it at the ThinkPad. bootc switch from Zirconium is the
+# alternative path; see README.
+
+[customizations.installer.kickstart]
+contents = """
+%post
+bootc switch --mutate-in-place --transport registry ghcr.io/allstarxd/kaguiso:latest
+%end
+"""
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Runtime",
+  "org.fedoraproject.Anaconda.Modules.Network",
+  "org.fedoraproject.Anaconda.Modules.Security",
+  "org.fedoraproject.Anaconda.Modules.Services",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Timezone"
+]
+
+disable = [
+  "org.fedoraproject.Anaconda.Modules.Subscription",
+]
