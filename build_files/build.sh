@@ -10,22 +10,14 @@ trap 'echo "::error::build.sh failed at line $LINENO: $BASH_COMMAND"' ERR
 # Copy system_files/ (greetd config, portal prefs, niri defaults, presets)
 cp -avf "/ctx/system_files"/. /
 
-### Global dnf excludes.
-# opencascade-draw (CAD test shell with a desktop entry) appeared in
-# the image; nothing requires it. The other opencascade-* libraries
-# CANNOT be excluded: they are hard deps via sonames
-# (howdy -> python3-opencv -> opencv-viz -> vtk -> opencascade-ocaf,
-# build run 50869788858 proved it), which is also why rpm --whatrequires
-# showed nothing. Exclude only the draw leaf, globally so every
-# transaction below is covered; removal + assertion near the end
-# handle the case where the base image already contains it.
-mkdir -p /etc/dnf
-if [ -f /etc/dnf/dnf.conf ] && grep -q '^\[main\]' /etc/dnf/dnf.conf; then
-    sed -i '/^\[main\]/a exclude=opencascade-draw' /etc/dnf/dnf.conf
-else
-    printf '[main]\nexclude=opencascade-draw\n' >> /etc/dnf/dnf.conf
-fi
-grep -n '^exclude=' /etc/dnf/dnf.conf
+### opencascade note (2026-12-21): the CAD packages in this image are
+# hard deps via sonames, NOT orphans: howdy -> python3-opencv ->
+# opencv-viz -> vtk -> opencascade-ocaf -> visualization -> draw
+# (libTKDraw). Excluding any of them breaks the howdy transaction
+# (runs 50869788858, 50871779204). rpm --whatrequires shows nothing
+# because the requires are sonames. The only fixable annoyance is
+# opencascade-draw's desktop entry in the launcher; removed near the
+# end of this script.
 
 ### COPRs: Dux Labs only.
 # duxlabs/dux-repo = dependencies + apps (dux-files, dux-greeter, dux-search,
@@ -337,17 +329,15 @@ fi
 for pkg in alacritty fuzzel swaylock waybar; do
     if rpm -q "$pkg" >/dev/null 2>&1; then echo "::error::$pkg present; weak-dep exclusion failed"; exit 1; fi
 done
-# opencascade-draw: excluded globally at the top; if the base image
-# shipped it, the exclude alone won't remove it, so remove + assert.
-# (opencascade libraries stay: hard deps of vtk/opencv/howdy.)
-if rpm -q opencascade-draw >/dev/null 2>&1; then
-    dnf5 remove -y opencascade-draw || true
-fi
-if rpm -q opencascade-draw >/dev/null 2>&1; then
-    echo "::error::opencascade-draw still present"
+# opencascade packages stay (hard deps, see note at top); hide the
+# Draw shell from the launcher by removing its desktop entry.
+rm -f /usr/share/applications/*[Cc]ascade*.desktop \
+      /usr/share/applications/*[Dd]raw*.desktop
+if ls /usr/share/applications/ | grep -qi cascade; then
+    echo "::error::opencascade desktop entry still present"
     exit 1
 fi
-echo "ok: no opencascade-draw"
+echo "ok: no opencascade desktop entry"
 test -f /etc/niri/local.kdl
 test -L /etc/systemd/user/niri.service.wants/dms.service
 test -f /etc/greetd/config.toml
