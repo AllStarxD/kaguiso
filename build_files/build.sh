@@ -11,16 +11,19 @@ trap 'echo "::error::build.sh failed at line $LINENO: $BASH_COMMAND"' ERR
 cp -avf "/ctx/system_files"/. /
 
 ### Global dnf excludes.
-# opencascade-* (CAD kernel + Draw shell) appeared in the image as
-# orphans: nothing requires or recommends them (verified on device
-# 2026-12-21), they rode in on a weak-dep transaction. Exclude globally
-# so every transaction below is covered; removal + assertion near the
-# end handle the case where the base image already contains them.
+# opencascade-draw (CAD test shell with a desktop entry) appeared in
+# the image; nothing requires it. The other opencascade-* libraries
+# CANNOT be excluded: they are hard deps via sonames
+# (howdy -> python3-opencv -> opencv-viz -> vtk -> opencascade-ocaf,
+# build run 50869788858 proved it), which is also why rpm --whatrequires
+# showed nothing. Exclude only the draw leaf, globally so every
+# transaction below is covered; removal + assertion near the end
+# handle the case where the base image already contains it.
 mkdir -p /etc/dnf
 if [ -f /etc/dnf/dnf.conf ] && grep -q '^\[main\]' /etc/dnf/dnf.conf; then
-    sed -i '/^\[main\]/a exclude=opencascade*' /etc/dnf/dnf.conf
+    sed -i '/^\[main\]/a exclude=opencascade-draw' /etc/dnf/dnf.conf
 else
-    printf '[main]\nexclude=opencascade*\n' >> /etc/dnf/dnf.conf
+    printf '[main]\nexclude=opencascade-draw\n' >> /etc/dnf/dnf.conf
 fi
 grep -n '^exclude=' /etc/dnf/dnf.conf
 
@@ -334,16 +337,17 @@ fi
 for pkg in alacritty fuzzel swaylock waybar; do
     if rpm -q "$pkg" >/dev/null 2>&1; then echo "::error::$pkg present; weak-dep exclusion failed"; exit 1; fi
 done
-# opencascade: excluded globally at the top; if the base image shipped
-# it, the exclude alone won't remove it, so remove + assert.
-if rpm -qa | grep -qi '^opencascade'; then
-    dnf5 remove -y 'opencascade*' || true
+# opencascade-draw: excluded globally at the top; if the base image
+# shipped it, the exclude alone won't remove it, so remove + assert.
+# (opencascade libraries stay: hard deps of vtk/opencv/howdy.)
+if rpm -q opencascade-draw >/dev/null 2>&1; then
+    dnf5 remove -y opencascade-draw || true
 fi
-if rpm -qa | grep -qi '^opencascade'; then
-    echo "::error::opencascade still present: $(rpm -qa | grep -i '^opencascade' | tr '\n' ' ')"
+if rpm -q opencascade-draw >/dev/null 2>&1; then
+    echo "::error::opencascade-draw still present"
     exit 1
 fi
-echo "ok: no opencascade"
+echo "ok: no opencascade-draw"
 test -f /etc/niri/local.kdl
 test -L /etc/systemd/user/niri.service.wants/dms.service
 test -f /etc/greetd/config.toml
