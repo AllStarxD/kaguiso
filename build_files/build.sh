@@ -248,9 +248,12 @@ dracut -vf "/usr/lib/modules/$kver/initramfs.img" "$kver"
 # Verify TPM2 support actually landed in the initramfs; without it
 # TPM2 LUKS unlock silently falls back to passphrase at boot.
 if command -v lsinitrd >/dev/null 2>&1; then
-    if lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -qi 'libtss2\|tpm2'; then
+    # Capture first: lsinitrd | grep -q under pipefail dies on SIGPIPE
+    # and reports false even when tpm2 is present (run 50874744411).
+    lsinitrd "/usr/lib/modules/$kver/initramfs.img" > /tmp/lsinitrd.txt || true
+    if grep -qi 'libtss2\|tpm2' /tmp/lsinitrd.txt; then
         echo "ok: tpm2 present in initramfs"
-        lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -i 'libtss2\|tpm2' | head -5
+        grep -i 'libtss2\|tpm2' /tmp/lsinitrd.txt | head -5 || true
     else
         echo "::error::no tpm2 in initramfs; TPM2 LUKS unlock would not work"
         exit 1
