@@ -335,8 +335,10 @@ systemctl mask bootc-fetch-apply-updates.timer
 # Firewall on, desktop-style. Explicit default zone + ssh so enabling
 # it cannot lock out SSH (LAN or tailnet) on first boot after upgrade.
 systemctl enable firewalld.service
-firewall-offline-cmd --set-default-zone=public
-firewall-offline-cmd --zone=public --add-service=ssh
+# firewall-offline-cmd exits nonzero on ZONE_ALREADY_SET /
+# ALREADY_ENABLED; assertions below verify the end state instead.
+firewall-offline-cmd --set-default-zone=public || true
+firewall-offline-cmd --zone=public --add-service=ssh || true
 # Trim appliance/server units with no matching hardware/use on this
 # laptop (audit 2026-12-23): no WWAN, no RAID/LVM, no clevis, homed
 # deferred, sssd enabled-but-absent, wait-online only delays boot.
@@ -437,7 +439,12 @@ if ! systemctl is-enabled firewalld.service >/dev/null 2>&1; then
     exit 1
 fi
 grep -qx 'DefaultZone=public' /etc/firewalld/firewalld.conf
-grep -q '<service name="ssh"/>' /etc/firewalld/zones/public.xml
+# ssh may come from package zone file if add-service was a no-op.
+grep -qs '<service name="ssh"/>' /etc/firewalld/zones/public.xml \
+    /usr/lib/firewalld/zones/public.xml || {
+    echo "::error::ssh not allowed in public zone"
+    exit 1
+}
 echo "ok: firewalld enabled, public zone, ssh allowed"
 # zram config from zram-generator-defaults must be present.
 ls /usr/lib/systemd/zram-generator.conf /etc/systemd/zram-generator.conf >/dev/null 2>&1 || {
