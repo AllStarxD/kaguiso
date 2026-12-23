@@ -203,8 +203,9 @@ test -f /usr/lib/tmpfiles.d/kaguiso-tuned.conf
 # ships a pam.d snippet, it must not be referenced by
 # system-auth/greetd/sudo stacks by default.
 # v4l-utils: v4l2-ctl for camera debugging (was missing on-device).
-# cava: DMS optional dep (system check), audio visualizer.
-# kimageformats/cups-pk-helper deliberately skipped (owner, 2026-12-23).
+# cava + kimageformats: DMS optional deps (system check), audio
+# visualizer + extra Qt image formats. cups-pk-helper/printing
+# deliberately skipped (owner, 2026-12-23).
 dnf5 install -y \
     firefox \
     foot \
@@ -217,6 +218,7 @@ dnf5 install -y \
     howdy \
     v4l-utils \
     cava \
+    kimageformats \
     fastfetch \
     flatpak \
     distrobox \
