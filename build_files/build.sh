@@ -248,6 +248,19 @@ dnf5 install -y \
 # (tpm2_pcrread etc.), harmless to bake.
 dnf5 install -y tpm2-tss tpm2-tools
 
+### Desktop defaults the fedora-bootc appliance base lacks (audit
+### 2026-12-23, owner approved same day).
+# firewalld: base ships NO firewall; Silverblue/Workstation enable it.
+# Laptop runs sshd + tailnet, untrusted WiFi must not reach inbound.
+# Default zone public (ssh allowed, set explicitly in Services below);
+# tailscale0 falls in default zone, ssh service covers tailnet SSH,
+# tailscaled manages its own nft rules alongside firewalld.
+# zram-generator-defaults: Fedora desktop zram swap (min(ram/2, 8G));
+# base had generator but no config, so Swap 0B and oomd killed apps.
+dnf5 install -y \
+    firewalld \
+    zram-generator-defaults
+
 ### Plymouth graphical boot splash.
 # Packages + spinner theme, dracut drop-in (system_files) adds the
 # plymouth module, initramfs regenerated for the image kernel, and
@@ -317,6 +330,26 @@ systemctl enable bluetooth.service
 # notification over forced reboot.
 test -f /usr/lib/systemd/system/bootc-fetch-apply-updates.timer
 systemctl mask bootc-fetch-apply-updates.timer
+# Firewall on, desktop-style. Explicit default zone + ssh so enabling
+# it cannot lock out SSH (LAN or tailnet) on first boot after upgrade.
+systemctl enable firewalld.service
+firewall-offline-cmd --set-default-zone=public
+firewall-offline-cmd --zone=public --add-service=ssh
+# Trim appliance/server units with no matching hardware/use on this
+# laptop (audit 2026-12-23): no WWAN, no RAID/LVM, no clevis, homed
+# deferred, sssd enabled-but-absent, wait-online only delays boot.
+# Mask (not just disable) so presets cannot re-enable them.
+# Kept deliberately: avahi (mDNS, desktop-normal), kmsconvt@
+# (console fallback, harmless), countme timer (owner choice, pending).
+for unit in ModemManager.service mdmonitor.service raid-check.timer \
+            lvm2-monitor.service irqbalance.service systemd-homed.service \
+            clevis-luks-askpass.path NetworkManager-wait-online.service \
+            sssd.service; do
+    systemctl mask "$unit"
+done
+# Flathub-only policy: Fedora Flatpak remote must not appear on
+# reinstall (marker file currently suppresses it on the laptop).
+systemctl mask flatpak-add-fedora-repos.service
 # fwupd is D-Bus activated and ships no [Install] section; enable fails.
 systemctl enable fwupd.service || echo "fwupd: D-Bus activated, no enable needed"
 # dms.service: user preset does not apply to pre-existing users (first
@@ -396,3 +429,31 @@ if [ "$(systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null)" != "m
     exit 1
 fi
 echo "ok: bootc-fetch-apply-updates.timer masked"
+# Audit batch 2026-12-23 assertions.
+if ! systemctl is-enabled firewalld.service >/dev/null 2>&1; then
+    echo "::error::firewalld.service not enabled"
+    exit 1
+fi
+grep -qx 'DefaultZone=public' /etc/firewalld/firewalld.conf
+grep -q '<service name="ssh"/>' /etc/firewalld/zones/public.xml
+echo "ok: firewalld enabled, public zone, ssh allowed"
+# zram config from zram-generator-defaults must be present.
+ls /usr/lib/systemd/zram-generator.conf /etc/systemd/zram-generator.conf >/dev/null 2>&1 || {
+    echo "::error::no zram-generator.conf; zram swap would not be created"
+    exit 1
+}
+echo "ok: zram-generator config present"
+grep -qx 'AutomaticUpdatePolicy=none' /etc/rpm-ostreed.conf
+echo "ok: rpm-ostree AutomaticUpdatePolicy=none"
+grep -qx 'SystemMaxUse=500M' /etc/systemd/journald.conf.d/10-kaguiso.conf
+echo "ok: journal SystemMaxUse cap shipped"
+for unit in ModemManager.service mdmonitor.service raid-check.timer \
+            lvm2-monitor.service irqbalance.service systemd-homed.service \
+            clevis-luks-askpass.path NetworkManager-wait-online.service \
+            sssd.service flatpak-add-fedora-repos.service; do
+    if [ "$(systemctl is-enabled "$unit" 2>/dev/null)" != "masked" ]; then
+        echo "::error::$unit is not masked"
+        exit 1
+    fi
+done
+echo "ok: server-ish units + flatpak-add-fedora-repos masked"
