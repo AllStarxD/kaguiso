@@ -311,6 +311,12 @@ systemctl enable tuned.service
 systemctl enable tuned-ppd.service
 systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
+# bootc-fetch-apply-updates.timer (Fedora bootc default) auto-applies
+# updates and forcibly reboots; it rebooted the laptop unannounced on
+# 2026-12-23. Mask it: updates are manual (bootc upgrade + reboot),
+# notification over forced reboot.
+test -f /usr/lib/systemd/system/bootc-fetch-apply-updates.timer
+systemctl mask bootc-fetch-apply-updates.timer
 # fwupd is D-Bus activated and ships no [Install] section; enable fails.
 systemctl enable fwupd.service || echo "fwupd: D-Bus activated, no enable needed"
 # dms.service: user preset does not apply to pre-existing users (first
@@ -384,3 +390,9 @@ for unit in tuned.service tuned-ppd.service; do
     fi
     echo "$unit enabled"
 done
+# Auto-update timer must stay masked (see Services section).
+if [ "$(systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null)" != "masked" ]; then
+    echo "::error::bootc-fetch-apply-updates.timer is not masked"
+    exit 1
+fi
+echo "ok: bootc-fetch-apply-updates.timer masked"
