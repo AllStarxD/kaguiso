@@ -37,12 +37,14 @@ dnf5 -y copr enable duxlabs/dms
 # (howdy 3.0.2-1.fc45 + python3-dlib providing python3dist(dlib)).
 # principis/howdy-beta was tried first: its f45 chroot only contains
 # an fc43 build needing python(abi)=3.14/dlib, unsatisfiable on F45.
-# mochaa/linux-enable-ir-emitter for the IR LED helper.
-# Risk: single-maintainer COPRs; if either breaks, image build breaks.
-# Mitigation: packages baked but NOT PAM-activated (see below), so
-# dropping them later is a one-line removal with no auth impact.
+# IR emitter helper: NOT from COPR anymore. mochaa's package was
+# v4.5.0 and its configure crashed on this laptop ("Unable to obtain
+# the /dev/videoX path", 2026-12-21). Upstream v7.0.0 (Rust rewrite,
+# rootless) is installed from a pinned, sha256-verified tarball below.
+# Risk: single-maintainer COPR; if it breaks, image build breaks.
+# Mitigation: howdy baked but NOT PAM-activated (see below), so
+# dropping it later is a one-line removal with no auth impact.
 dnf5 -y copr enable alvarogarinf/howdy
-dnf5 -y copr enable mochaa/linux-enable-ir-emitter
 
 ### Codecs: ALL of them (the owner, 2026-12-21). RPM Fusion free+nonfree.
 # Ryzen 4450U = AMD iGPU, so mesa-va-drivers-freeworld is the key swap
@@ -191,12 +193,16 @@ test -f /usr/lib/tmpfiles.d/kaguiso-tuned.conf
 # supports thresholds). fprintd deliberately ABSENT: this L14 has no
 # fingerprint reader (confirmed 2026-12-21), it has an IR Windows Hello
 # camera instead.
-# howdy + linux-enable-ir-emitter: IR face unlock, packages ONLY.
+# howdy: IR face unlock, package ONLY. linux-enable-ir-emitter v7
+# is installed from the pinned upstream tarball further below.
 # Do NOT wire Howdy into any PAM stack in the image. Enrollment
-# (sudo howdy add) + PAM edits for greetd/DMS lock/sudo are a
-# first-boot user step (README checklist). Convenience-grade security,
-# never sole auth. If the howdy package ships a pam.d snippet, it must
-# not be referenced by system-auth/greetd/sudo stacks by default.
+# (sudo howdy add) + PAM edits are a manual user step, and only for
+# sudo + the DMS lock screen custom service. NOT the greeter: the
+# owner explicitly does not want greeter face unlock (2026-12-22).
+# Convenience-grade security, never sole auth. If the howdy package
+# ships a pam.d snippet, it must not be referenced by
+# system-auth/greetd/sudo stacks by default.
+# v4l-utils: v4l2-ctl for camera debugging (was missing on-device).
 dnf5 install -y \
     firefox \
     foot \
@@ -207,7 +213,7 @@ dnf5 install -y \
     slurp \
     upower \
     howdy \
-    linux-enable-ir-emitter \
+    v4l-utils \
     fastfetch \
     flatpak \
     distrobox \
@@ -267,7 +273,25 @@ fi
 dnf5 -y copr disable duxlabs/dux-repo
 dnf5 -y copr disable duxlabs/dms
 dnf5 -y copr disable alvarogarinf/howdy
-dnf5 -y copr disable mochaa/linux-enable-ir-emitter
+
+### linux-enable-ir-emitter v7.0.0, pinned upstream tarball.
+# Replaces the mochaa COPR v4.5.0 package, whose configure crashed
+# on this laptop (2026-12-21). v7 is a rootless rewrite: configure
+# runs as the normal user, config lives in
+# ~/.config/linux-enable-ir-emitter.toml, and Howdy integration is a
+# pam_exec line added manually before pam_howdy in sudo + DMS lock
+# custom service only (never greeter, see above). Tarball verified
+# 2026-12-22: single x86-64 ELF binary, glibc-only deps, runs
+# --version fine. Pinned sha256; build fails on mismatch.
+IR_EMITTER_VERSION=7.0.0
+IR_EMITTER_SHA256=b5ea03b8a058b4d028d7c54dbd307b4bac2159a32cd2999da06cadc692907375
+curl -fsSL -o /tmp/linux-enable-ir-emitter.tar.gz \
+    "https://github.com/EmixamPP/linux-enable-ir-emitter/releases/download/${IR_EMITTER_VERSION}/linux-enable-ir-emitter-${IR_EMITTER_VERSION}-release-x86-64.tar.gz"
+echo "${IR_EMITTER_SHA256}  /tmp/linux-enable-ir-emitter.tar.gz" | sha256sum -c -
+tar -xzf /tmp/linux-enable-ir-emitter.tar.gz -C /tmp linux-enable-ir-emitter
+install -m 0755 /tmp/linux-enable-ir-emitter /usr/bin/linux-enable-ir-emitter
+rm -f /tmp/linux-enable-ir-emitter.tar.gz /tmp/linux-enable-ir-emitter
+linux-enable-ir-emitter --version | grep -qx "linux-enable-ir-emitter ${IR_EMITTER_VERSION}"
 
 ### Services
 # greetd is the display manager; its config (system_files/etc/greetd/)
@@ -316,7 +340,7 @@ flatpak remote-add --system --if-not-exists flathub \
 # (command -v niri failed run #10 despite /usr/bin/niri in the package;
 # check paths directly and annotate what is actually present.)
 for bin in niri dms dms-greeter dfiles firefox foot tailscale ffmpeg \
-           tuned-adm tuned-ppd howdy linux-enable-ir-emitter upower fish plymouth \
+           tuned-adm tuned-ppd howdy linux-enable-ir-emitter v4l2-ctl upower fish plymouth \
            systemd-cryptenroll tpm2_pcrread; do
     if [ ! -x "/usr/bin/$bin" ] && [ ! -x "/usr/sbin/$bin" ]; then
         echo "::error::missing binary $bin (PATH=$PATH; rpm: $(rpm -q "$bin" 2>&1 | head -1); ls /usr/bin/$bin: $(ls -la "/usr/bin/$bin" 2>&1))"
