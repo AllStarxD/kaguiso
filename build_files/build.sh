@@ -447,10 +447,10 @@ grep -qs '<service name="ssh"/>' /etc/firewalld/zones/public.xml \
 }
 echo "ok: firewalld enabled, public zone, ssh allowed"
 # zram config from zram-generator-defaults must be present.
-ls /usr/lib/systemd/zram-generator.conf /etc/systemd/zram-generator.conf >/dev/null 2>&1 || {
+if [ ! -f /usr/lib/systemd/zram-generator.conf ] && [ ! -f /etc/systemd/zram-generator.conf ]; then
     echo "::error::no zram-generator.conf; zram swap would not be created"
     exit 1
-}
+fi
 echo "ok: zram-generator config present"
 grep -qx 'AutomaticUpdatePolicy=none' /etc/rpm-ostreed.conf
 echo "ok: rpm-ostree AutomaticUpdatePolicy=none"
