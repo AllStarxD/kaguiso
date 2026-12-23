@@ -203,6 +203,8 @@ test -f /usr/lib/tmpfiles.d/kaguiso-tuned.conf
 # ships a pam.d snippet, it must not be referenced by
 # system-auth/greetd/sudo stacks by default.
 # v4l-utils: v4l2-ctl for camera debugging (was missing on-device).
+# cava: DMS optional dep (system check), audio visualizer.
+# kimageformats/cups-pk-helper deliberately skipped (owner, 2026-12-23).
 dnf5 install -y \
     firefox \
     foot \
@@ -214,6 +216,7 @@ dnf5 install -y \
     upower \
     howdy \
     v4l-utils \
+    cava \
     fastfetch \
     flatpak \
     distrobox \
@@ -340,7 +343,7 @@ flatpak remote-add --system --if-not-exists flathub \
 # (command -v niri failed run #10 despite /usr/bin/niri in the package;
 # check paths directly and annotate what is actually present.)
 for bin in niri dms dms-greeter dfiles firefox foot tailscale ffmpeg \
-           tuned-adm tuned-ppd howdy linux-enable-ir-emitter v4l2-ctl upower fish plymouth \
+           tuned-adm tuned-ppd howdy linux-enable-ir-emitter v4l2-ctl cava upower fish plymouth \
            systemd-cryptenroll tpm2_pcrread; do
     if [ ! -x "/usr/bin/$bin" ] && [ ! -x "/usr/sbin/$bin" ]; then
         echo "::error::missing binary $bin (PATH=$PATH; rpm: $(rpm -q "$bin" 2>&1 | head -1); ls /usr/bin/$bin: $(ls -la "/usr/bin/$bin" 2>&1))"
